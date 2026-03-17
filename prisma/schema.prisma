@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  STUDENT
+  STAFF
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  REJECTED
+}
+
+model User {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  role           Role      @default(STUDENT)
+  phone          String?
+  avatarUrl      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  studentProfile Student?
+  staffProfile   Staff?
+  payments       Payment[]
+
+  hostels Hostel[]
+
+  maintenanceRequests MaintenanceRequest[] @relation("MaintenanceRaisedBy")
+}
+
+model Hostel {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  managerId String?  // optional manager user
+  manager   User?    @relation(fields: [managerId], references: [id])
+  blocks    Block[]
+  createdAt DateTime @default(now())
+
+  maintenanceRequests MaintenanceRequest[]
+}
+
+model Block {
+  id       String @id @default(uuid())
+  name     String
+  hostelId String
+  hostel   Hostel @relation(fields: [hostelId], references: [id])
+  rooms    Room[]
+}
+
+model Room {
+  id        String   @id @default(uuid())
+  number    String
+  blockId   String
+  block     Block    @relation(fields: [blockId], references: [id])
+  capacity  Int
+  roomType  String   // eg. single/double/dorm
+  beds      Bed[]
+  createdAt DateTime @default(now())
+
+  @@unique([blockId, number])
+  maintenanceRequests MaintenanceRequest[]
+}
+
+model Bed {
+  id         String   @id @default(uuid())
+  identifier String
+  roomId     String
+  room       Room     @relation(fields: [roomId], references: [id])
+  isActive   Boolean  @default(true) // removed/under_repair
+  bookings   Booking[]
+  createdAt  DateTime @default(now())
+
+  @@unique([roomId, identifier])
+  maintenanceRequests MaintenanceRequest[]
+}
+
+// Booking = assignment of student -> bed for duration
+model Booking {
+  id        String        @id @default(uuid())
+  studentId String
+  student   Student       @relation(fields: [studentId], references: [id])
+  bedId     String
+  bed       Bed           @relation(fields: [bedId], references: [id])
+  status    BookingStatus @default(PENDING)
+  startDate DateTime
+  endDate   DateTime
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  // optimistic concurrency field for API-layer guards
+  version   Int           @default(1)
+
+  @@index([bedId, status])
+  checkIns CheckIn[]
+}
+
+model Student {
+  id         String    @id @default(uuid())
+  userId     String    @unique
+  user       User      @relation(fields: [userId], references: [id])
+  rollNumber String?   @unique
+  course     String?
+  bookings   Booking[]
+  checkIns   CheckIn[]
+}
+
+model CheckIn {
+  id        String   @id @default(uuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  at        DateTime @default(now())
+  byUserId  String   // who performed checkin
+
+  students Student[]
+}
+
+model Payment {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  amount     Float
+  currency   String   @default("INR")
+  status     String
+  method     String?
+  externalId String?  // payment gateway id
+  createdAt  DateTime @default(now())
+}
+
+model MaintenanceRequest {
+  id          String   @id @default(uuid())
+  hostelId    String
+  hostel      Hostel   @relation(fields: [hostelId], references: [id])
+  roomId      String?
+  room        Room?    @relation(fields: [roomId], references: [id])
+  bedId       String?
+  bed         Bed?     @relation(fields: [bedId], references: [id])
+  raisedById  String
+  raisedBy    User     @relation("MaintenanceRaisedBy", fields: [raisedById], references: [id])
+  description String
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Notice {
+  id        String   @id @default(uuid())
+  title     String
+  body      String
+  postedBy  String
+  scope     String?  // hostel/block/room/all
+  createdAt DateTime @default(now())
+}
+
+model Staff {
+  id       String @id @default(uuid())
+  userId   String @unique
+  user     User   @relation(fields: [userId], references: [id])
+  roleDesc String?
+}
